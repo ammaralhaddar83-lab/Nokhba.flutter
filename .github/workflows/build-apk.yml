@@ -33,37 +33,31 @@ jobs:
             --project-name nokhba \
             --org dev.workers.ammaralhaddar83 .
 
-      - name: Set application ID
+      - name: Configure Application ID
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
 
-          target = "dev.workers.ammaralhaddar83.nokhba.twa"
           p = Path("android/app/build.gradle.kts")
-
           if not p.exists():
-              p = Path("android/app/build.gradle")
+              raise SystemExit("build.gradle.kts not found")
 
           content = p.read_text()
+          target = "dev.workers.ammaralhaddar83.nokhba.twa"
 
-          if p.name.endswith(".kts"):
-              replacement = f'applicationId = "{target}"'
-          else:
-              replacement = f'applicationId "{target}"'
-
-          pattern = r'(?m)^(\s*)applicationId\s*(?:=\s*)?["\'][^"\']+["\']'
+          pattern = r'(?m)^(\s*)applicationId\s*=\s*["\'][^"\']+["\']'
           content, count = re.subn(
               pattern,
-              lambda m: m.group(1) + replacement,
+              lambda m: m.group(1) + f'applicationId = "{target}"',
               content
           )
 
           if count != 1:
-              raise SystemExit("Could not safely update applicationId")
+              raise SystemExit("Could not update applicationId")
 
           p.write_text(content)
-          print("Application ID configured:", target)
+          print("Application ID configured")
           PY
 
       - name: Configure Android Manifest
@@ -79,8 +73,8 @@ jobs:
 
           if permission not in content:
               content = content.replace(
-                  '<application',
-                  permission + '\n    <application',
+                  "<application",
+                  permission + "\n    <application",
                   1
               )
 
@@ -99,7 +93,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           test -n "$KEYSTORE_BASE64" || {
-            echo "KEYSTORE_BASE64 secret is missing"
+            echo "Missing KEYSTORE_BASE64 secret"
             exit 1
           }
 
@@ -108,7 +102,7 @@ jobs:
 
           test -s android/app/signing.keystore
 
-      - name: Configure release signing
+      - name: Create signing properties
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -125,43 +119,51 @@ jobs:
           storeFile=signing.keystore
           EOF
 
+      - name: Configure Gradle release signing
+        run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           p = Path("android/app/build.gradle.kts")
 
           if not p.exists():
-              raise SystemExit(
-                  "This workflow expects build.gradle.kts. "
-                  "Please check the generated Gradle file."
-              )
+              raise SystemExit("Gradle Kotlin file not found")
 
           content = p.read_text()
 
-          if "keystoreProperties" in content:
-              raise SystemExit("Signing configuration already exists")
+          imports = [
+              "import java.util.Properties",
+              "import java.io.FileInputStream"
+          ]
 
-          load_config = '''
-          val keystoreProperties = java.util.Properties()
+          for item in imports:
+              if item not in content:
+                  content = item + "\n" + content
+
+          if "keystoreProperties" not in content:
+              load_config = """
+          val keystoreProperties = Properties()
           val keystorePropertiesFile = rootProject.file("key.properties")
+
           if (keystorePropertiesFile.exists()) {
-              keystoreProperties.load(
-                  java.io.FileInputStream(keystorePropertiesFile)
-              )
+              FileInputStream(keystorePropertiesFile).use {
+                  keystoreProperties.load(it)
+              }
           }
 
-          '''
+          """
+              content = content.replace(
+                  "android {",
+                  load_config + "android {",
+                  1
+              )
 
           if "android {" not in content:
               raise SystemExit("Android block not found")
 
-          content = content.replace(
-              "android {",
-              load_config + "android {",
-              1
-          )
-
-          signing_config = '''
+          if 'create("release")' not in content:
+              signing_config = """
               signingConfigs {
                   create("release") {
                       keyAlias = keystoreProperties["keyAlias"] as String
@@ -171,24 +173,28 @@ jobs:
                   }
               }
 
-          '''
+          """
+              content = content.replace(
+                  "    buildTypes {",
+                  signing_config + "    buildTypes {",
+                  1
+              )
 
-          if "buildTypes {" not in content:
-              raise SystemExit("buildTypes block not found")
+          debug_line = 'signingConfig = signingConfigs.getByName("debug")'
+          release_line = 'signingConfig = signingConfigs.getByName("release")'
 
-          content = content.replace(
-              "buildTypes {",
-              signing_config + "    buildTypes {",
-              1
-          )
-
-          content = content.replace(
-              'signingConfig = signingConfigs.getByName("debug")',
-              'signingConfig = signingConfigs.getByName("release")'
-          )
-
-          if 'signingConfigs.getByName("release")' not in content:
-              raise SystemExit("Could not configure release signing")
+          if debug_line in content:
+              content = content.replace(debug_line, release_line)
+          elif release_line not in content:
+              pattern = r'(release\s*\{)'
+              content, count = re.subn(
+                  pattern,
+                  r'\1\n            ' + release_line,
+                  content,
+                  count=1
+              )
+              if count != 1:
+                  raise SystemExit("Could not configure release build type")
 
           p.write_text(content)
           print("Release signing configured")
@@ -198,7 +204,8 @@ jobs:
         run: flutter pub get
 
       - name: Verify application ID
-        run: grep -n "applicationId" android/app/build.gradle.kts
+        run: |
+          grep -n "applicationId" android/app/build.gradle.kts
 
       - name: Build APK
         run: flutter build apk --release
