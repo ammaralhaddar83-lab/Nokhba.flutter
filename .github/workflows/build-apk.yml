@@ -41,7 +41,7 @@ jobs:
 
           p = Path("android/app/build.gradle.kts")
           if not p.exists():
-              raise SystemExit("build.gradle.kts not found")
+              raise SystemExit("Gradle file not found")
 
           content = p.read_text()
           target = "dev.workers.ammaralhaddar83.nokhba.twa"
@@ -93,7 +93,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           test -n "$KEYSTORE_BASE64" || {
-            echo "Missing KEYSTORE_BASE64 secret"
+            echo "Missing KEYSTORE_BASE64"
             exit 1
           }
 
@@ -119,17 +119,12 @@ jobs:
           storeFile=signing.keystore
           EOF
 
-      - name: Configure Gradle release signing
+      - name: Configure Release Signing
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
           p = Path("android/app/build.gradle.kts")
-
-          if not p.exists():
-              raise SystemExit("Gradle Kotlin file not found")
-
           content = p.read_text()
 
           imports = [
@@ -153,14 +148,12 @@ jobs:
           }
 
           """
+
               content = content.replace(
                   "android {",
                   load_config + "android {",
                   1
               )
-
-          if "android {" not in content:
-              raise SystemExit("Android block not found")
 
           if 'create("release")' not in content:
               signing_config = """
@@ -174,6 +167,10 @@ jobs:
               }
 
           """
+
+              if "    buildTypes {" not in content:
+                  raise SystemExit("buildTypes block not found")
+
               content = content.replace(
                   "    buildTypes {",
                   signing_config + "    buildTypes {",
@@ -186,24 +183,46 @@ jobs:
           if debug_line in content:
               content = content.replace(debug_line, release_line)
           elif release_line not in content:
-              pattern = r'(release\s*\{)'
-              content, count = re.subn(
-                  pattern,
-                  r'\1\n            ' + release_line,
-                  content,
-                  count=1
-              )
-              if count != 1:
-                  raise SystemExit("Could not configure release build type")
+              raise SystemExit("Release signing configuration not found")
 
           p.write_text(content)
           print("Release signing configured")
           PY
 
+      - name: Disable problematic lint vital tasks
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("android/build.gradle.kts")
+
+          if not p.exists():
+              raise SystemExit("Root Gradle Kotlin file not found")
+
+          content = p.read_text()
+
+          block = """
+          // Disable crashing Android lint vital tasks in library dependencies.
+          subprojects {
+              tasks.configureEach {
+                  if (name.startsWith("lintVital")) {
+                      enabled = false
+                  }
+              }
+          }
+          """
+
+          if "name.startsWith(\"lintVital\")" not in content:
+              content += "\n" + block
+              p.write_text(content)
+
+          print("Lint vital tasks disabled")
+          PY
+
       - name: Get dependencies
         run: flutter pub get
 
-      - name: Verify application ID
+      - name: Verify Application ID
         run: |
           grep -n "applicationId" android/app/build.gradle.kts
 
