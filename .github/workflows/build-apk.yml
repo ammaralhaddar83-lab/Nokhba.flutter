@@ -11,21 +11,25 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # تحميل المشروع
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # إعداد Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
+      # إعداد Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
+      # إنشاء مشروع Android
       - name: Generate Android project
         run: |
           flutter create \
@@ -33,6 +37,7 @@ jobs:
             --project-name nokhba \
             --org dev.workers.ammaralhaddar83 .
 
+      # ضبط معرّف التطبيق
       - name: Set application ID
         run: |
           python3 - <<'PY'
@@ -41,57 +46,91 @@ jobs:
 
           target = "dev.workers.ammaralhaddar83.nokhba.twa"
 
-          candidates = [
-              Path("android/app/build.gradle"),
-              Path("android/app/build.gradle.kts")
-          ]
+          gradle = Path("android/app/build.gradle.kts")
 
-          gradle = next((p for p in candidates if p.exists()), None)
+          if not gradle.exists():
+              gradle = Path("android/app/build.gradle")
 
-          if gradle is None:
-              raise SystemExit("Gradle app file not found")
+          if not gradle.exists():
+              raise SystemExit("Gradle file not found")
 
           content = gradle.read_text()
 
-          pattern = r'(?m)^(\s*applicationId\s+)(?:=\s*)?["\'][^"\']+["\']'
+          if gradle.name.endswith(".kts"):
+              replacement = f'applicationId = "{target}"'
+          else:
+              replacement = f'applicationId "{target}"'
+
+          pattern = r'(?m)^(\s*)applicationId\s*(?:=\s*)?["\'][^"\']+["\']'
+
           updated, count = re.subn(
               pattern,
-              lambda m: m.group(1) + f'"{target}"',
+              lambda m: m.group(1) + replacement,
               content
           )
 
           if count != 1:
-              raise SystemExit("Could not safely set applicationId")
+              raise SystemExit("Could not safely update applicationId")
 
           gradle.write_text(updated)
-          print("Application ID set to:", target)
+
+          print("Application ID:", target)
           PY
 
+      # إعداد اسم التطبيق والإنترنت
       - name: Configure Android Manifest
         run: |
           M=android/app/src/main/AndroidManifest.xml
 
-          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$M"
+          python3 - <<'PY'
+          from pathlib import Path
 
-          sed -i 's#android:label="[^"]*"#android:label="نخبة"#' "$M"
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          content = p.read_text()
 
+          permission = '<uses-permission android:name="android.permission.INTERNET"/>'
+
+          if permission not in content:
+              content = content.replace(
+                  '<application',
+                  permission + '\n    <application',
+                  1
+              )
+
+          import re
+          content = re.sub(
+              r'android:label="[^"]*"',
+              'android:label="نخبة"',
+              content,
+              count=1
+          )
+
+          p.write_text(content)
+          PY
+
+      # تحميل المكتبات
       - name: Get dependencies
         run: flutter pub get
 
+      # التحقق من معرّف التطبيق
       - name: Verify application ID
         run: |
           grep -n "applicationId" android/app/build.gradle* || true
 
+      # بناء APK
       - name: Build APK
         run: flutter build apk --release
 
+      # بناء AAB
       - name: Build AAB
         run: flutter build appbundle --release
 
-      - name: Upload build artifacts
+      # حفظ الملفات
+      - name: Upload APK and AAB
         uses: actions/upload-artifact@v4
         with:
-          name: nokhba-flutter-test-build
+          name: nokhba-flutter-release
           path: |
             build/app/outputs/flutter-apk/app-release.apk
             build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
