@@ -12,55 +12,75 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. تحميل المشروع
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. تثبيت Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. تثبيت Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      # 4. التحقق من Flutter
       - name: Flutter version
         run: flutter --version
 
-      # 5. إنشاء ملفات Android إذا لم تكن موجودة
       - name: Prepare Android project
         run: |
           if [ ! -f android/app/build.gradle ] && [ ! -f android/app/build.gradle.kts ]; then
             flutter create --platforms=android .
           fi
 
-      # 6. تحميل المكتبات
       - name: Get dependencies
         run: flutter pub get
 
-      # 7. بناء نسخة AAB
+      # Disable the crashing Android release lint task
+      - name: Disable crashing Android Lint task
+        run: |
+          mkdir -p android
+
+          if [ -f android/build.gradle ]; then
+            FILE=android/build.gradle
+          elif [ -f android/build.gradle.kts ]; then
+            FILE=android/build.gradle.kts
+          else
+            echo "Android root Gradle file not found"
+            exit 1
+          fi
+
+          cat >> "$FILE" <<'EOF'
+
+          // Workaround for Android Lint CommentDetector crash
+          subprojects {
+              tasks.configureEach {
+                  if (name == "lintVitalAnalyzeRelease" ||
+                      name == "lintVitalRelease") {
+                      enabled = false
+                  }
+              }
+          }
+          EOF
+
       - name: Build Release AAB
         run: flutter build appbundle --release
 
-      # 8. التأكد من وجود الملف
       - name: Verify AAB
         run: |
-          if [ ! -f build/app/outputs/bundle/release/app-release.aab ]; then
-            echo "AAB file not found!"
+          FILE=build/app/outputs/bundle/release/app-release.aab
+
+          if [ ! -f "$FILE" ]; then
+            echo "AAB file not found"
             find build -name "*.aab"
             exit 1
           fi
 
-          echo "AAB successfully generated!"
+          echo "AAB generated successfully"
 
-      # 9. رفع نسخة AAB
       - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
