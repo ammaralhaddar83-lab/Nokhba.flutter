@@ -1,14 +1,11 @@
 
-name: Build Nokhba APK
+name: Build Nockhba AAB
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
-  workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build:
@@ -28,54 +25,30 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: '3.50.1'
+          cache: true
 
-      - name: Prepare Android project
-        run: |
-          if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
-            flutter create --platforms=android .
-          fi
+      - name: Flutter version
+        run: flutter --version
 
       - name: Get dependencies
         run: flutter pub get
 
-      - name: Prepare school icon
+      - name: Build Release AAB
+        run: flutter build appbundle --release
+
+      - name: Verify AAB
         run: |
-          mkdir -p assets/images
-          cp assets/icon/school_logo/logo_1024x1024.png assets/images/icon-512.png
-          cp assets/icon/school_logo/logo_1024x1024.png assets/images/icon-adaptive-fg.png
-
-      - name: Generate school app icon
-        run: dart run flutter_launcher_icons
-
-      - name: Build Release APK
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleRelease -x :image_picker_android:lintVitalAnalyzeRelease
-
-      - name: Find and prepare APK
-        run: |
-          echo "Searching for APK files..."
-          find . -type f -name '*.apk'
-
-          APK_PATH=$(find . -type f -name 'app-release.apk' | grep -E '/outputs/(flutter-apk|apk)/' | head -n 1 || true)
-
-          if [ -z "$APK_PATH" ]; then
-            echo "ERROR: Release APK not found"
+          if [ ! -f build/app/outputs/bundle/release/app-release.aab ]; then
+            echo "AAB file not found!"
+            find build -name "*.aab"
             exit 1
           fi
+          ls -lh build/app/outputs/bundle/release/app-release.aab
 
-          mkdir -p artifacts
-          cp "$APK_PATH" artifacts/nokhba.apk
-
-          echo "APK ready:"
-          ls -lh artifacts/nokhba.apk
-
-      - name: Upload APK
+      - name: Upload AAB
         uses: actions/upload-artifact@v4
         with:
-          name: nokhba-apk
-          path: artifacts/nokhba.apk
+          name: nokhba-aab
+          path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
