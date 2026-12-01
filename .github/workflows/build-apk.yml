@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-
   workflow_dispatch:
 
 permissions:
@@ -16,54 +15,48 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # تحميل المشروع
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # تثبيت Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      # تثبيت Flutter
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.50.1"
           channel: stable
-          cache: true
+          flutter-version: '3.50.1'
 
-      # إنشاء ملفات Android تلقائياً
-      - name: Generate Android platform
-        run: flutter create --platforms=android .
+      - name: Prepare Android project
+        run: |
+          if [ ! -f android/app/src/main/AndroidManifest.xml ]; then
+            flutter create --platforms=android .
+          fi
 
-      # تحميل المكتبات
       - name: Get dependencies
         run: flutter pub get
 
-      # توليد شعار المدرسة
+      - name: Prepare school icon
+        run: |
+          mkdir -p assets/images
+          cp assets/icon/school_logo/logo_1024x1024.png assets/images/icon-512.png
+          cp assets/icon/school_logo/logo_1024x1024.png assets/images/icon-adaptive-fg.png
+
       - name: Generate school app icon
         run: dart run flutter_launcher_icons
 
-      # تنظيف المشروع
-      - name: Clean project
-        run: flutter clean
-
-      # تحميل المكتبات مجدداً
-      - name: Get dependencies again
-        run: flutter pub get
-
-      # بناء التطبيق
       - name: Build Release APK
-        run: flutter build apk --release
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease -x :image_picker_android:lintVitalAnalyzeRelease
 
-      # حفظ ملف APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nokhba-Release-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: nokhba-apk
+          path: android/app/build/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-          retention-days: 7
