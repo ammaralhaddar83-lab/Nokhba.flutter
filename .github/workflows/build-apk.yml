@@ -56,18 +56,20 @@ jobs:
 
       - name: Find and prepare APK
         run: |
-          APK_PATH=$(find android -type f -iname '*release*.apk' | head -n 1)
+          echo "Searching for APK files..."
+          find . -type f -name '*.apk'
+
+          APK_PATH=$(find . -type f -name 'app-release.apk' | grep -E '/outputs/(flutter-apk|apk)/' | head -n 1 || true)
 
           if [ -z "$APK_PATH" ]; then
             echo "ERROR: Release APK not found"
-            find . -type f -name '*.apk'
             exit 1
           fi
 
           mkdir -p artifacts
           cp "$APK_PATH" artifacts/nokhba.apk
 
-          echo "APK successfully prepared:"
+          echo "APK ready:"
           ls -lh artifacts/nokhba.apk
 
       - name: Upload APK
