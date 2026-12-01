@@ -54,10 +54,26 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease -x :image_picker_android:lintVitalAnalyzeRelease
 
+      - name: Find and prepare APK
+        run: |
+          APK_PATH=$(find android -type f -iname '*release*.apk' | head -n 1)
+
+          if [ -z "$APK_PATH" ]; then
+            echo "ERROR: Release APK not found"
+            find . -type f -name '*.apk'
+            exit 1
+          fi
+
+          mkdir -p artifacts
+          cp "$APK_PATH" artifacts/nokhba.apk
+
+          echo "APK successfully prepared:"
+          ls -lh artifacts/nokhba.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: nokhba-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: artifacts/nokhba.apk
           if-no-files-found: error
           retention-days: 7
