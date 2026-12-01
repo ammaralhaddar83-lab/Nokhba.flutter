@@ -1,5 +1,6 @@
+
 name: nokhba
-description: تطبيق نخبة - مدرسة الملك عبد الله الثاني للتميز (Flutter أصلي)
+description: "تطبيق نخبة - مدرسة الملك عبد الله الثاني للتميز"
 publish_to: "none"
 version: 3.0.1+2
 
@@ -9,8 +10,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+
   flutter_localizations:
     sdk: flutter
+
   supabase_flutter: ^2.8.0
   shared_preferences: ^2.3.0
   image_picker: ^1.1.2
@@ -22,18 +25,19 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+
   flutter_lints: ^4.0.0
   flutter_launcher_icons: ^0.14.1
 
 flutter:
   uses-material-design: true
+
   assets:
     - assets/images/
     - assets/images/t/
     - assets/images/h/
+    - assets/icon/school_logo/
 
 flutter_launcher_icons:
-  android: "ic_launcher"
-  image_path: "assets/images/icon-512.png"
-  adaptive_icon_background: "#C9C8C4"
-  adaptive_icon_foreground: "assets/images/icon-adaptive-fg.png"
+  android: true
+  image_path: "assets/icon/school_logo/logo_1024x1024.png"
