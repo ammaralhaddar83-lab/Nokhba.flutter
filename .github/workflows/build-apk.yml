@@ -39,10 +39,113 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
-      # Disable the crashing Android release lint task
+      - name: Configure Android signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+
+          for SECRET_NAME in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!SECRET_NAME}" ]; then
+              echo "Missing GitHub Secret: $SECRET_NAME"
+              exit 1
+            fi
+          done
+
+          mkdir -p android/app
+
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+
+          if [ ! -s android/app/upload-keystore.jks ]; then
+            echo "Keystore file is missing or empty"
+            exit 1
+          fi
+
+          if [ -f android/app/build.gradle.kts ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("android/app/build.gradle.kts")
+          s = p.read_text()
+
+          signing = '''
+              signingConfigs {
+                  create("release") {
+                      storeFile = file("upload-keystore.jks")
+                      storePassword = System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("KEY_ALIAS")
+                      keyPassword = System.getenv("KEY_PASSWORD")
+                  }
+              }
+          '''
+
+          if 'create("release")' not in s:
+              if "    buildTypes {" not in s:
+                  raise SystemExit("buildTypes block not found")
+              s = s.replace("    buildTypes {", signing + "\n    buildTypes {", 1)
+
+          start = s.find("    buildTypes {")
+          pos = s.find("        release {", start)
+
+          if start == -1 or pos == -1:
+              raise SystemExit("Release buildType not found")
+
+          end = pos + len("        release {")
+
+          if 'signingConfig = signingConfigs.getByName("release")' not in s:
+              s = s[:end] + '\n            signingConfig = signingConfigs.getByName("release")' + s[end:]
+
+          p.write_text(s)
+          PY
+
+          elif [ -f android/app/build.gradle ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("android/app/build.gradle")
+          s = p.read_text()
+
+          signing = '''
+              signingConfigs {
+                  release {
+                      storeFile file("upload-keystore.jks")
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEY_PASSWORD")
+                  }
+              }
+          '''
+
+          if "signingConfigs {" not in s:
+              if "    buildTypes {" not in s:
+                  raise SystemExit("buildTypes block not found")
+              s = s.replace("    buildTypes {", signing + "\n    buildTypes {", 1)
+
+          start = s.find("    buildTypes {")
+          pos = s.find("        release {", start)
+
+          if start == -1 or pos == -1:
+              raise SystemExit("Release buildType not found")
+
+          end = pos + len("        release {")
+
+          if "signingConfig signingConfigs.release" not in s:
+              s = s[:end] + "\n            signingConfig signingConfigs.release" + s[end:]
+
+          p.write_text(s)
+          PY
+
+          else
+            echo "Android app Gradle file not found"
+            exit 1
+          fi
+
       - name: Disable crashing Android Lint task
         run: |
-          mkdir -p android
+          set -e
 
           if [ -f android/build.gradle ]; then
             FILE=android/build.gradle
@@ -67,6 +170,10 @@ jobs:
           EOF
 
       - name: Build Release AAB
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: flutter build appbundle --release
 
       - name: Verify AAB
